@@ -51,6 +51,22 @@ ch.drain([](const void* payload, std::size_t len) {    // zero-copy, every pendi
 
 `examples/shm_pingpong.cpp` runs two processes over POSIX shared memory.
 
+## CMake targets
+
+| Target | Contents |
+|---|---|
+| `pairring::core` | Everything above: `Channel`, `Config`, `RemoteRegion`, `MappedRemoteRegion`. No platform code. |
+| `pairring::posix_shm` | Optional: `PosixShm`, a named POSIX shared memory object for two processes on one host. Header `<pairring/posix_shm.hpp>`. |
+
+```cmake
+find_package(pairring 0.2 REQUIRED COMPONENTS posix_shm)   # or FetchContent
+target_link_libraries(my_app PRIVATE pairring::posix_shm)  # brings pairring::core
+```
+
+`PAIRRING_WITH_POSIX_SHM` builds the component; it is on by default only when
+pairring is the top-level project, so a parent project sets it before adding
+pairring.
+
 ## Plugging in the layer below
 
 Implement `pairring::RemoteRegion`; give the channel your local region as a
@@ -70,6 +86,20 @@ or nothing, and let the peer poll.
 
 Creating and connecting regions stays with the layer below. A local region
 needs `pairring::region_size(config)` bytes.
+
+## Using pairring in a product
+
+pairring ships `pairring::core` and, optionally, a POSIX shared memory backend
+(`pairring::posix_shm`). Any other backend (RDMA, a device window, a middleware
+of your own) lives in your own repository, depends on `pairring::core`, and
+keeps its transport's headers private. The product pins one pairring version
+for the whole build. Only the executable that creates the regions links the
+backend, while the message-handling code links `pairring::core` alone and can
+be tested over shared memory.
+
+[`docs/integration.md`](docs/integration.md) walks through this with an RDMA
+backend: repository layout, CMake for the backend and the product, and
+versioning.
 
 ## Feeding a serializer
 
@@ -127,8 +157,9 @@ Other presets: `release`, `asan`, `tsan`, `coverage`, `tidy`, `cppcheck`.
 `scripts/run_checks.sh` runs every quality gate in CI order. Enable the
 pre-commit format check with `git config core.hooksPath .githooks`.
 
-Because the library is header-only, `src/header_check.cpp` compiles every
-public header on its own so that the warnings and static analyzers cover it.
+Because the library is header-only, `src/header_check.cpp` and
+`posix_shm/header_check.cpp` compile every public header on its own so that
+the warnings and static analyzers cover them.
 
 Requirements: a little-endian target, a C++17 compiler (GCC 11+ / Clang 14+),
 CMake 3.25+. The tests and the example use Linux (POSIX shared memory,
@@ -144,7 +175,10 @@ include/pairring/
   channel.hpp         Channel, State, Stats
   mapped_region.hpp   MappedRemoteRegion
   crc32c.hpp          CRC-32C
+posix_shm/include/pairring/
+  posix_shm.hpp       PosixShm (target pairring::posix_shm)
 docs/protocol.md      the protocol
+docs/integration.md   repositories and CMake in a product
 src/                  generated version header, header self-check
 tests/unit/           unit, protocol, thread and two-process tests
 examples/             shm_pingpong

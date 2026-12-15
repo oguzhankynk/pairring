@@ -9,6 +9,7 @@ PROJECT_BRIEF          = "Point-to-point message channel over remotely writable 
 OUTPUT_DIRECTORY       = "@PAIRRING_DOXYGEN_OUTPUT_DIR@"
 
 INPUT                  = "@PAIRRING_SOURCE_DIR@/include" \
+                          "@PAIRRING_SOURCE_DIR@/posix_shm/include" \
                           "@PAIRRING_SOURCE_DIR@/docs/mainpage.md"
 EXCLUDE_SYMBOLS        = pairring::detail
 FILE_PATTERNS           = *.hpp *.h *.md

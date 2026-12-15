@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
 
 project(pairring
-  VERSION 0.1.0
+  VERSION 0.2.0
   DESCRIPTION "Point-to-point message channel over remotely writable memory"
   LANGUAGES CXX)
 
@@ -9,7 +9,8 @@ project(pairring
 # its own modules must win over same-named modules of the parent project.
 list(PREPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 
-if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+# Only as the top-level project: a subproject must not set its parent's build type.
+if(PROJECT_IS_TOP_LEVEL AND NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE "Debug" CACHE STRING "Build type" FORCE)
 endif()
 
@@ -25,6 +26,14 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 find_package(Doxygen QUIET)
 
 option(BUILD_SHARED_LIBS "Build pairring as a shared library" OFF)
+# The POSIX shared memory backend: on by default only when pairring is the
+# top-level project. A parent project that needs it sets it before adding pairring.
+if(PROJECT_IS_TOP_LEVEL AND UNIX)
+  set(_pairring_posix_shm_default ON)
+else()
+  set(_pairring_posix_shm_default OFF)
+endif()
+option(PAIRRING_WITH_POSIX_SHM "Build the pairring::posix_shm component" ${_pairring_posix_shm_default})
 option(PAIRRING_BUILD_TESTS "Build unit tests" ${PROJECT_IS_TOP_LEVEL})
 option(PAIRRING_BUILD_EXAMPLES "Build example programs" ${PROJECT_IS_TOP_LEVEL})
 # Docs only for the top-level project: as a subproject, its "docs" targets
@@ -52,6 +61,9 @@ include(Dependencies)
 
 include(GNUInstallDirs)  # src/ installs the generated header
 add_subdirectory(src)
+if(PAIRRING_WITH_POSIX_SHM)
+  add_subdirectory(posix_shm)
+endif()
 
 if(PAIRRING_BUILD_TESTS)
   enable_testing()
@@ -73,8 +85,10 @@ endif()
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 
-install(TARGETS pairring
-  EXPORT pairringTargets
+# One export set per component: the package config loads a component's
+# targets only when it was built and installed.
+install(TARGETS pairring_core
+  EXPORT pairringCoreTargets
   LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
   ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
   RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
@@ -82,10 +96,18 @@ install(TARGETS pairring
 
 install(DIRECTORY include/pairring DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 
-install(EXPORT pairringTargets
-  FILE pairringTargets.cmake
+install(EXPORT pairringCoreTargets
+  FILE pairringCoreTargets.cmake
   NAMESPACE pairring::
   DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/pairring)
+
+if(PAIRRING_WITH_POSIX_SHM)
+  install(TARGETS pairring_posix_shm EXPORT pairringPosixShmTargets)
+  install(EXPORT pairringPosixShmTargets
+    FILE pairringPosixShmTargets.cmake
+    NAMESPACE pairring::
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/pairring)
+endif()
 
 configure_package_config_file(
   "${CMAKE_CURRENT_SOURCE_DIR}/cmake/pairringConfig.cmake.in"
@@ -95,7 +117,7 @@ configure_package_config_file(
 write_basic_package_version_file(
   "${CMAKE_CURRENT_BINARY_DIR}/pairringConfigVersion.cmake"
   VERSION ${PROJECT_VERSION}
-  COMPATIBILITY SameMajorVersion)
+  COMPATIBILITY SameMinorVersion)
 
 install(FILES
   "${CMAKE_CURRENT_BINARY_DIR}/pairringConfig.cmake"

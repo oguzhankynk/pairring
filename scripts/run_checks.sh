@@ -59,14 +59,23 @@ cmake --install build/release --prefix "${INSTALL_PREFIX}"
 cat > "${CONSUMER_DIR}/CMakeLists.txt" <<'EOF'
 cmake_minimum_required(VERSION 3.25)
 project(pairring_install_check LANGUAGES CXX)
-find_package(pairring CONFIG REQUIRED)
+# A component that does not exist must not be found.
+find_package(pairring 0.2 CONFIG QUIET COMPONENTS no_such_component)
+if(pairring_FOUND)
+  message(FATAL_ERROR "pairring found with a component that does not exist")
+endif()
+find_package(pairring 0.2 CONFIG REQUIRED COMPONENTS core posix_shm)
 add_executable(consumer main.cpp)
-target_link_libraries(consumer PRIVATE pairring::pairring)
+target_link_libraries(consumer PRIVATE pairring::posix_shm)
 EOF
 cat > "${CONSUMER_DIR}/main.cpp" <<'EOF'
 #include <pairring/pairring.hpp>
+#include <pairring/posix_shm.hpp>
 #include <pairring/version.hpp>
-int main() { return pairring::version() != nullptr ? 0 : 1; }
+int main() {
+  const pairring::PosixShm missing = pairring::PosixShm::open("/pairring-no-such-object", 64);
+  return pairring::version() != nullptr && !missing.valid() ? 0 : 1;
+}
 EOF
 
 cmake -S "${CONSUMER_DIR}" -B "${CONSUMER_DIR}/build" -G Ninja \

@@ -8,54 +8,38 @@
 // doorbell: both sides spin, which gives the lowest latency (and burns a core).
 
 #include "pairring/pairring.hpp"
+#include "pairring/posix_shm.hpp"
 
 #include <algorithm>
+#include <cerrno>
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <iostream>
 #include <string>
-#include <sys/mman.h>
-#include <sys/stat.h>
 #include <thread>
 #include <vector>
-
-#include <fcntl.h>
-#include <unistd.h>
 
 namespace {
 
 constexpr pairring::Config kConfig{64, 4096, 1024};
 
-void* map_shared(const std::string& name, bool create, std::size_t bytes) {
-  int fd = -1;
+// Side a creates the object; side b waits until it exists and is sized.
+pairring::PosixShm map_shared(const std::string& name, bool create, std::size_t bytes) {
   if (create) {
-    ::shm_unlink(name.c_str());
-    fd = ::shm_open(name.c_str(), O_RDWR | O_CREAT | O_EXCL, 0600);
-    if (fd < 0 || ::ftruncate(fd, static_cast<off_t>(bytes)) != 0) {
-      return nullptr;
-    }
-  } else {
-    // Wait until side a has created and sized the object.
-    for (int tries = 0; tries < 300; ++tries) {
-      fd = ::shm_open(name.c_str(), O_RDWR, 0);
-      struct stat st {};
-      if (fd >= 0 && ::fstat(fd, &st) == 0 && static_cast<std::size_t>(st.st_size) >= bytes) {
-        break;
-      }
-      if (fd >= 0) {
-        ::close(fd);
-        fd = -1;
-      }
-      std::this_thread::sleep_for(std::chrono::milliseconds(100));
-    }
-    if (fd < 0) {
-      return nullptr;
-    }
+    pairring::PosixShm::remove(name.c_str());  // a leftover from an earlier run
+    return pairring::PosixShm::create(name.c_str(), bytes);
   }
-  void* p = ::mmap(nullptr, bytes, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-  ::close(fd);
-  return p == MAP_FAILED ? nullptr : p;
+  pairring::PosixShm shm;
+  for (int tries = 0; tries < 300; ++tries) {
+    shm = pairring::PosixShm::open(name.c_str(), bytes);
+    if (shm.valid() || (shm.error() != ENOENT && shm.error() != EINVAL)) {
+      break;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  }
+  return shm;
 }
 
 }  // namespace
@@ -71,11 +55,12 @@ int main(int argc, char** argv) {
       argc > 3 ? static_cast<std::uint32_t>(std::strtoul(argv[3], nullptr, 10)) : 100000;
 
   const std::size_t region = pairring::region_size(kConfig);
-  auto* base = static_cast<unsigned char*>(map_shared(name, is_a, 2 * region));
-  if (base == nullptr) {
-    std::cerr << "cannot map shared memory " << name << "\n";
+  const pairring::PosixShm shm = map_shared(name, is_a, 2 * region);
+  if (!shm.valid()) {
+    std::cerr << "cannot map shared memory " << name << ": " << std::strerror(shm.error()) << "\n";
     return 1;
   }
+  auto* base = static_cast<unsigned char*>(shm.data());
   unsigned char* mine = is_a ? base : base + region;
   unsigned char* theirs = is_a ? base + region : base;
 
@@ -114,8 +99,7 @@ int main(int argc, char** argv) {
     std::sort(rtt_us.begin(), rtt_us.end());
     std::cout << "round trip (us): min " << rtt_us.front() << "  p50 " << rtt_us[rtt_us.size() / 2]
               << "  p99 " << rtt_us[rtt_us.size() * 99 / 100] << "\n";
-    ::shm_unlink(name.c_str());
+    pairring::PosixShm::remove(name.c_str());
   }
-  ::munmap(base, 2 * region);
   return got == count ? 0 : 1;
 }

@@ -8,7 +8,12 @@ add_executable(pairring_unit_tests
   unit/test_processes.cpp
 )
 
-target_link_libraries(pairring_unit_tests PRIVATE pairring::pairring GTest::gtest GTest::gtest_main)
+target_link_libraries(pairring_unit_tests PRIVATE pairring::core GTest::gtest GTest::gtest_main)
+
+if(TARGET pairring::posix_shm)
+  target_sources(pairring_unit_tests PRIVATE unit/test_posix_shm.cpp)
+  target_link_libraries(pairring_unit_tests PRIVATE pairring::posix_shm)
+endif()
 
 pairring_set_warnings(pairring_unit_tests)
 pairring_enable_sanitizers(pairring_unit_tests)
