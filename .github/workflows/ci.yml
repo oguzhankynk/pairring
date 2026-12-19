@@ -129,11 +129,11 @@ jobs:
           cmake_minimum_required(VERSION 3.25)
           project(pairring_install_check LANGUAGES CXX)
           # A component that does not exist must not be found.
-          find_package(pairring 0.2 CONFIG QUIET COMPONENTS no_such_component)
+          find_package(pairring 0.3 CONFIG QUIET COMPONENTS no_such_component)
           if(pairring_FOUND)
             message(FATAL_ERROR "pairring found with a component that does not exist")
           endif()
-          find_package(pairring 0.2 CONFIG REQUIRED COMPONENTS core posix_shm)
+          find_package(pairring 0.3 CONFIG REQUIRED COMPONENTS core posix_shm)
           add_executable(consumer main.cpp)
           target_link_libraries(consumer PRIVATE pairring::posix_shm)
           EOF

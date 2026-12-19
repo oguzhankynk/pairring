@@ -62,7 +62,7 @@ include(FetchContent)
 FetchContent_Declare(pairring
   GIT_REPOSITORY https://github.com/oguzhankynk/pairring.git
   GIT_TAG        <commit>            # used only when this repository builds alone
-  FIND_PACKAGE_ARGS 0.2)             # an installed pairring is used if present
+  FIND_PACKAGE_ARGS 0.3)             # an installed pairring is used if present
 FetchContent_MakeAvailable(pairring)
 
 find_package(PkgConfig REQUIRED)
@@ -134,7 +134,7 @@ declaration, the first backend added would silently choose the version for
 everyone.
 
 Pin by commit, not by branch. Only the top-level project pins exact versions.
-A backend asks only for a minimum (`FIND_PACKAGE_ARGS 0.2`).
+A backend asks only for a minimum (`FIND_PACKAGE_ARGS 0.3`).
 
 ### Only the entry point knows the backend
 
@@ -164,7 +164,7 @@ never the directory-wide `include_directories()` or `add_definitions()`.
 Two numbers matter, and they are separate:
 
 - **Library version** (`pairring_VERSION`, semantic versioning). It is checked by
-  `find_package(pairring 0.2)` and governs the API.
+  `find_package(pairring 0.3)` and governs the API.
 - **Protocol version**. It is carried in the handshake. Two endpoints built from
   different library versions can talk if their protocol versions match. If they
   do not, the channel reports `kIncompatible` instead of misreading data.

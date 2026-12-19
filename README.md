@@ -87,7 +87,7 @@ advance the handshake and may retransmit it according to core's retry policy.
 | `pairring::posix_shm` | Optional: `PosixShm`, a named POSIX shared memory object for two processes on one host. Header `<pairring/posix_shm.hpp>`. |
 
 ```cmake
-find_package(pairring 0.2 REQUIRED COMPONENTS posix_shm)   # or FetchContent
+find_package(pairring 0.3 REQUIRED COMPONENTS posix_shm)   # or FetchContent
 target_link_libraries(my_app PRIVATE pairring::posix_shm)  # brings pairring::core
 ```
 
