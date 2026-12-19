@@ -414,6 +414,7 @@ TEST(ChannelTest, IncompatiblePeerIsRejected) {
 TEST(ChannelTest, PeerRingLargerThanItsRegionIsRejected) {
   Pair<> p;
   p.to_b.size_override = 1024;  // B's region looks too small for B's ring
+  (void)p.b->poll();
   EXPECT_EQ(p.a->poll(), State::kIncompatible);
 }
 
@@ -459,6 +460,7 @@ TEST(ChannelTest, FailureDuringSetupBreaksTheChannel) {
   TestRegion remote(peer);
   remote.fail_after = 0;
   Channel ch(mine.region(), remote, Config{});
+  EXPECT_EQ(ch.poll(), State::kBroken);
   EXPECT_EQ(ch.state(), State::kBroken);
 }
 
@@ -499,6 +501,7 @@ TEST(ChannelTest, EveryFailurePointBreaksTheChannel) {
     ASSERT_TRUE(p.establish());
     p.to_b.fail_after = 0;
     p.a->restart();
+    EXPECT_EQ(p.a->poll(), State::kBroken);
     EXPECT_EQ(p.a->state(), State::kBroken);
   }
   // Accepting the peer cannot answer it.

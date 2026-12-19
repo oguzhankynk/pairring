@@ -41,7 +41,9 @@ pairring::Config cfg;                                  // 64 B granules, 1 MiB r
 pairring::MappedRemoteRegion remote(theirs, size, ring_doorbell, &bell);
 pairring::Channel ch({mine, size}, remote, cfg);
 
-while (ch.poll() != pairring::State::kEstablished) { wait_for_doorbell(); }
+while (ch.poll() != pairring::State::kEstablished) {
+  std::this_thread::sleep_for(std::chrono::milliseconds(100));
+}
 
 ch.send(msg, len);                                     // all or nothing; false if full
 ch.drain([](const void* payload, std::size_t len) {    // zero-copy, every pending message
@@ -49,7 +51,7 @@ ch.drain([](const void* payload, std::size_t len) {    // zero-copy, every pendi
 });
 ```
 
-An application-owned receive thread can wait before draining:
+An application-owned receive thread can use a native/transport wait before draining:
 
 ```cpp
 for (;;) {
@@ -61,6 +63,19 @@ for (;;) {
 `wait_notify()` has no message-count result. Native backends may bind their
 blocking wait mechanism to the channel; without a binding, core waits until
 `rx_tail` has advanced past consumed data.
+
+Handshake should not rely on `wait_notify()` alone: a peer may not be awake,
+and a backend may not provide timeout wakeups. Use an application retry interval:
+
+```cpp
+while (ch.poll() != pairring::State::kEstablished) {
+  std::this_thread::sleep_for(retry_interval);
+}
+```
+
+The first `poll()` publishes the endpoint's announcement. Subsequent polls
+advance the handshake and may retransmit it according to core's retry policy.
+`poll()` never blocks.
 
 `examples/shm_pingpong.cpp` runs two processes over POSIX shared memory.
 

@@ -175,10 +175,10 @@ while the peer may be reading it.
 3. `store64(Y.hello_commit, epoch_X)`: commits steps 1 and 2.
 4. `notify()`.
 
-**Announcing** (at construction and at `restart()`):
+**Announcing** (on the first `poll()` and after `restart()`):
 
-1. If X's own region already holds a valid, compatible hello of Y, X accepts
-   it right away: it takes Y's geometry and remembers `epoch_Y`.
+1. If X's own region already holds a valid, compatible hello of Y, X takes
+   Y's geometry and remembers `epoch_Y`.
 2. X publishes hello; its `peer_seen` tells Y whether X already holds Y's block.
 3. If X accepted Y in step 1: `store64(Y.ack, epoch_Y)`, `notify()`.
 
@@ -225,16 +225,25 @@ reconnects, or to recover from `Broken`.
 | `Incompatible` | Peer has another version or an invalid geometry | `false` | Waits for a new peer epoch |
 
 The handshake advances inside `poll()`, which `drain()` also calls. Core
-protocol operations do not block: the application waits with `wait_notify()`,
-the lower layer's own mechanism, or a timeout and calls `poll()`/`drain()`
-when woken.
+protocol operations do not block. The first `poll()` publishes the endpoint's
+announcement; subsequent polls advance the handshake and may retransmit the
+announcement on the core retry interval.
 
-`Channel::wait_notify()` is an optional application-facing binding for that
-wait. It is not used by pairring core protocol operations. A native backend
-may provide `WaitNotifyFn`; if none is supplied, core waits until the receive
-tail has advanced beyond consumed data. The function has no message-count
-result: notification may be coalesced or spurious, and `drain()`/`poll()` are
-responsible for observing ring state.
+Handshake applications should use their own retry timing rather than relying
+on backend-specific timeout support:
+
+```cpp
+while (ch.poll() != pairring::State::kEstablished) {
+    std::this_thread::sleep_for(retry_interval);
+}
+```
+
+`Channel::wait_notify()` is an optional application-facing binding for receive
+notification waits. It is not used by pairring core protocol operations.
+A native backend may provide `WaitNotifyFn`; if none is supplied, core waits
+until the receive tail has advanced beyond consumed data. The function has no
+message-count result: notification may be coalesced or spurious, and
+`drain()`/`poll()` are responsible for observing ring state.
 
 ## 7. Threads
 

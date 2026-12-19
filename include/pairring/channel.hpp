@@ -154,7 +154,7 @@ public:
     return pairring::region_size(config);
   }
 
-  /// @brief Sets up the channel and announces it to the peer.
+  /// @brief Sets up the channel. Announcing starts on the first poll().
   ///
   /// Throws std::invalid_argument for an invalid config or a local region that
   /// is too small or misaligned. The local region's contents are not cleared:
@@ -184,9 +184,6 @@ public:
       throw std::invalid_argument("local region is smaller than region_size(config)");
     }
     my_epoch_ = detail::new_epoch(this);
-    if (!announce()) {
-      state_.store(State::kBroken, std::memory_order_release);
-    }
   }
 
   Channel(const Channel&) = delete;
@@ -269,9 +266,28 @@ public:
   }
 
   /// @brief Advances the handshake. Called by drain() and receive(); call it
-  /// directly while nothing is being received.
+  /// directly while nothing is being received. The first call publishes the
+  /// endpoint's announcement; later calls retransmit it on the handshake retry
+  /// interval.
   /// @return The state afterwards.
   State poll() noexcept {
+    if (state_.load(std::memory_order_acquire) == State::kHandshaking) {
+      if (!announced_) {
+        if (!announce()) {
+          broken();
+          return state_.load(std::memory_order_acquire);
+        }
+        announced_ = true;
+        next_handshake_retry_ = std::chrono::steady_clock::now() + kHandshakeRetryInterval;
+      } else if (std::chrono::steady_clock::now() >= next_handshake_retry_) {
+        if (!announce()) {
+          broken();
+          return state_.load(std::memory_order_acquire);
+        }
+        next_handshake_retry_ = std::chrono::steady_clock::now() + kHandshakeRetryInterval;
+      }
+    }
+
     const std::uint64_t commit = detail::load_acquire(local_ + layout::kHelloCommit);
     if (commit != 0 && commit != accepted_peer_ && commit != rejected_peer_) {
       accept_peer(commit);
@@ -361,9 +377,8 @@ public:
     rejected_peer_ = 0;
     consumed_ = 0;
     tail_ = 0;
-    if (!announce()) {
-      state_.store(State::kBroken, std::memory_order_seq_cst);
-    }
+    announced_ = false;
+    next_handshake_retry_ = {};
   }
 
   /// @brief Current state.
@@ -467,9 +482,9 @@ private:
     return remote_.store64(layout::kRxTail, 0) && remote_.store64(layout::kTxHead, 0);
   }
 
-  // At construction and restart: take the peer's announcement if it is
-  // already in our region, then announce ourselves (saying that we hold it,
-  // so the peer need not write its announcement again).
+  // At the first poll and after restart: take the peer's announcement if it
+  // is already in our region, then announce ourselves (saying that we hold
+  // it, so the peer need not write its announcement again).
   bool announce() noexcept {
     detail::Hello h{};
     const std::uint64_t commit = detail::load_acquire(local_ + layout::kHelloCommit);
@@ -609,6 +624,9 @@ private:
   Config cfg_;  // our rx ring
   WaitNotifyFn wait_notify_fn_;
   void* wait_notify_context_;
+  static constexpr std::chrono::milliseconds kHandshakeRetryInterval{100};
+  bool announced_ = false;
+  std::chrono::steady_clock::time_point next_handshake_retry_{};
 
   // Receiving side.
   std::uint64_t my_epoch_ = 0;
