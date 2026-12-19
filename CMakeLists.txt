@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
 
 project(pairring
-  VERSION 0.2.0
+  VERSION 0.3.0
   DESCRIPTION "Point-to-point message channel over remotely writable memory"
   LANGUAGES CXX)
 
