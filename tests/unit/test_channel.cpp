@@ -26,6 +26,10 @@ using test::TestRegion;
 constexpr Config kPipe{16, 64, 200};   // variable-size records, skip records at the end
 constexpr Config kSlot{256, 16, 248};  // every record in one granule
 
+void native_wait_notify(void* context) noexcept {
+  static_cast<std::atomic<bool>*>(context)->store(true, std::memory_order_release);
+}
+
 std::vector<std::vector<unsigned char>> drain_all(Channel& ch) {
   std::vector<std::vector<unsigned char>> out;
   ch.drain([&](const void* p, std::size_t n) {
@@ -48,6 +52,36 @@ TEST(ChannelTest, RejectsInvalidSetup) {
   LocalRegion misaligned{mem.at(4), region_size(Config{})};
   EXPECT_THROW(Channel(misaligned, remote, Config{}), std::invalid_argument);
   EXPECT_THROW(Channel(mem.region(), remote, Config{48, 16, 8}), std::invalid_argument);
+}
+
+TEST(ChannelTest, NativeWaitNotifyBindingIsCalled) {
+  Memory peer(region_size(Config{}));
+  TestRegion remote(peer);
+  Memory mine(region_size(Config{}));
+  std::atomic<bool> called{false};
+  Channel ch(mine.region(), remote, Config{}, native_wait_notify, &called);
+
+  ch.wait_notify();
+
+  EXPECT_TRUE(called.load(std::memory_order_acquire));
+}
+
+TEST(ChannelTest, DefaultWaitNotifyReturnsWhenReceiveTailAdvances) {
+  Memory peer(region_size(Config{}));
+  TestRegion remote(peer);
+  Memory mine(region_size(Config{}));
+  Channel ch(mine.region(), remote, Config{});
+
+  std::thread publisher([&] {
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    __atomic_store_n(
+        reinterpret_cast<std::uint64_t*>(mine.at(layout::kRxTail)), 1, __ATOMIC_RELEASE);
+  });
+
+  ch.wait_notify();
+  publisher.join();
+
+  EXPECT_EQ(detail::load_acquire(mine.at(layout::kRxTail)), 1U);
 }
 
 TEST(ChannelTest, HandshakeEstablishesBothSides) {

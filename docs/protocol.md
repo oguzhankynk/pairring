@@ -224,9 +224,17 @@ reconnects, or to recover from `Broken`.
 | `Broken` | Lower layer failure or corrupt ring | `false` | Waits for a new peer epoch |
 | `Incompatible` | Peer has another version or an invalid geometry | `false` | Waits for a new peer epoch |
 
-The handshake advances inside `poll()`, which `drain()` also calls. Nothing
-blocks: the application waits with the lower layer's own mechanism and calls
-`poll()`/`drain()` when woken or on a timeout.
+The handshake advances inside `poll()`, which `drain()` also calls. Core
+protocol operations do not block: the application waits with `wait_notify()`,
+the lower layer's own mechanism, or a timeout and calls `poll()`/`drain()`
+when woken.
+
+`Channel::wait_notify()` is an optional application-facing binding for that
+wait. It is not used by pairring core protocol operations. A native backend
+may provide `WaitNotifyFn`; if none is supplied, core waits until the receive
+tail has advanced beyond consumed data. The function has no message-count
+result: notification may be coalesced or spurious, and `drain()`/`poll()` are
+responsible for observing ring state.
 
 ## 7. Threads
 

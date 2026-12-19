@@ -134,7 +134,8 @@ inline void bump(std::atomic<std::uint64_t>& c, std::uint64_t by = 1) noexcept {
 ///
 /// Each direction is a ring in the receiver's local region. Messages are byte
 /// strings of 1..max_message bytes; within a session they arrive once, in
-/// order. Nothing blocks and nothing allocates.
+/// order. Channel operations do not allocate. `wait_notify()` blocks; the
+/// other channel operations remain non-blocking.
 ///
 /// Threads: one thread may call send() while another calls poll(), drain(),
 /// receive(), next_size() and restart() (the receiving side). With a single
@@ -142,6 +143,10 @@ inline void bump(std::atomic<std::uint64_t>& c, std::uint64_t by = 1) noexcept {
 /// drain() callback.
 class Channel {
 public:
+  /// @brief Native blocking wait: returns after notification work is available.
+  /// It does not report a message count.
+  using WaitNotifyFn = void (*)(void* context) noexcept;
+
   /// @brief Bytes a local region needs for this receive geometry.
   /// @param config Receive geometry.
   /// @return Region size.
@@ -157,8 +162,18 @@ public:
   /// @param local This endpoint's region (receives the peer's messages).
   /// @param remote The peer's region; must outlive the channel.
   /// @param config Geometry of this endpoint's rx ring.
-  Channel(LocalRegion local, RemoteRegion& remote, const Config& config)
-      : local_(static_cast<unsigned char*>(local.base)), remote_(remote), cfg_(config) {
+  /// @param wait_notify_fn Native blocking wait, or nullptr for the core poll fallback.
+  /// @param wait_notify_context Passed to `wait_notify_fn`.
+  Channel(LocalRegion local,
+          RemoteRegion& remote,
+          const Config& config,
+          WaitNotifyFn wait_notify_fn = nullptr,
+          void* wait_notify_context = nullptr)
+      : local_(static_cast<unsigned char*>(local.base)),
+        remote_(remote),
+        cfg_(config),
+        wait_notify_fn_(wait_notify_fn),
+        wait_notify_context_(wait_notify_context) {
     if (const char* why = validate(config)) {
       throw std::invalid_argument(why);
     }
@@ -179,6 +194,22 @@ public:
   Channel(Channel&&) = delete;
   Channel& operator=(Channel&&) = delete;
   ~Channel() = default;
+
+  /// @brief Blocks until native notification work is available or, without a
+  /// binding, until the local receive tail advances past consumed_. It does
+  /// not inspect or maintain a message count.
+  void wait_notify() noexcept {
+    if (wait_notify_fn_ != nullptr) {
+      wait_notify_fn_(wait_notify_context_);
+      return;
+    }
+    for (;;) {
+      if (detail::load_acquire(local_ + layout::kRxTail) > consumed_) {
+        return;
+      }
+      std::this_thread::yield();
+    }
+  }
 
   /// @brief Sends one message, all or nothing. Never blocks.
   /// @param msg Payload.
@@ -576,6 +607,8 @@ private:
   unsigned char* local_;
   RemoteRegion& remote_;
   Config cfg_;  // our rx ring
+  WaitNotifyFn wait_notify_fn_;
+  void* wait_notify_context_;
 
   // Receiving side.
   std::uint64_t my_epoch_ = 0;

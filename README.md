@@ -10,7 +10,7 @@ It knows neither: the layer below is a five-function interface, and messages
 are plain byte strings.
 
 - Header-only C++17. No heap and no exceptions after construction, no threads,
-  nothing blocks.
+  and no channel operation except `wait_notify()` blocks.
 - Variable-size ("pipe") or fixed-size ("slot") records: one ring design, one
   geometry setting.
 - Every record carries a CRC-32C; corrupt records never reach the application.
@@ -48,6 +48,19 @@ ch.drain([](const void* payload, std::size_t len) {    // zero-copy, every pendi
   handle(payload, len);
 });
 ```
+
+An application-owned receive thread can wait before draining:
+
+```cpp
+for (;;) {
+  ch.wait_notify();  // native binding, or core polling fallback
+  ch.drain(handle);
+}
+```
+
+`wait_notify()` has no message-count result. Native backends may bind their
+blocking wait mechanism to the channel; without a binding, core waits until
+`rx_tail` has advanced past consumed data.
 
 `examples/shm_pingpong.cpp` runs two processes over POSIX shared memory.
 
